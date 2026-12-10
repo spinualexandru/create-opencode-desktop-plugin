@@ -12,13 +12,14 @@ const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "templa
 
 // Versions the template is tested with.
 const VERSIONS = {
-  "@opencode/plugin": "^2.2.5",
-  "@types/node": "^24.0.0",
-  electron: "^45.0.0",
-  "solid-js": "^1.9.0",
-  typescript: "^7.0.0",
-  vite: "^8.0.0",
-  "vite-plugin-solid": "^2.11.0",
+  "@opencode/plugin": "^2.5.1",
+  "@types/node": "^26.6.12",
+  electron: "^45.7.0",
+  // Solid 2 needs vite-plugin-solid 3, which is still in prerelease.
+  "solid-js": "^1.9.20",
+  typescript: "^7.0.2",
+  vite: "^8.4.2",
+  "vite-plugin-solid": "^2.11.17",
 }
 
 const HELP = `
