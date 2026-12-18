@@ -1,0 +1,22 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "__PLUGIN_ID__"
+name = "__TITLE_STR__"
+version = "0.1.0"
+contract = "__CONTRACT__"
+description = "__DESCRIPTION_STR__"
+entry = "init.ts"
+# #if app
+app = "app.ts"
+# #endif
+# #if server
+
+# Server.RpcAsync, which calls the server part's RPC, needs "server-rpc".
+capabilities = ["server-rpc"]
+# #endif
+
+# Saved preferences, read with Store.Value. Every window and both halves share them.
+[[stores]]
+name = "greeting"
+
+[[stores]]
+name = "show-status"

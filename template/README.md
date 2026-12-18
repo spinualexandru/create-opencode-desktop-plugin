@@ -2,42 +2,46 @@
 
 __DESCRIPTION__
 
-An [OpenCode Desktop](https://opencode.ai) GUI plugin, built with the experimental
-[GUI plugin SDK](https://opencode.ai/v2/docs/build/plugins/gui) (`@opencode/plugin/gui`).
+An [OpenCode Desktop](https://opencode.ai) GUI plugin, built on the experimental
+[GUI plugin API](https://opencode.ai/v2/docs/build/plugins/gui) (contract `__CONTRACT__`).
 
 > The GUI plugin API is experimental and may change between releases.
 
 ## What's inside
 
 ```
-src/
 <!-- #if server -->
+src/
 ├── index.ts            Server part: Plugin.define from @opencode/plugin (id "__PLUGIN_ID__")
-├── rpc.ts              RPC contract between the server part and the GUI
+└── rpc.ts              RPC contract the GUI calls with Server.RpcAsync
 <!-- #endif -->
-├── gui.tsx             ./gui-experimental entry: Plugin.define({ ...definition, setup<!-- #if main -->, main<!-- #endif --> })
-└── gui/
-    ├── definition.ts   Stores and i18n
-<!-- #if main -->
-    ├── contract.ts     Ipc token shared by the window and the main process
-    ├── main.ts         Electron main process: Ipc provider and a Help menu item
+gui/                    The GUI part: "./gui-experimental" points at gui/plugin.toml
+├── plugin.toml         Manifest: id, contract, entry<!-- #if app -->, app<!-- #endif --><!-- #if server -->, capabilities<!-- #endif -->, stores
+├── init.ts             Window half: panel, commands, titlebar pill, settings page
+├── panel.ts            The side panel's render
+├── settings.ts         The settings page's render
+<!-- #if app -->
+├── app.ts              App half: a contract the panel uses and a Help menu item
 <!-- #endif -->
-    ├── window.tsx      Window setup: panel, commands, launcher, titlebar pill, settings page
-    ├── panel.tsx       Side panel component
-    ├── settings.tsx    Settings page component
-    ├── style.css       Styles injected with ctx.add(Style, css)
-    └── i18n/en.ts      English copy
+├── locales/en.json     English copy, read with I18n.T
+├── icons/logo.svg      A custom icon, named "logo" in this plugin
+└── tsconfig.json       Editor types for the GUI part
 ```
+
+There is no build step. OpenCode Desktop loads `gui/` as source: it strips the TypeScript types, turns the
+`import`/`export` statements into its own modules, and runs `init.ts` once per window.
+<!-- #if app -->
+It runs `app.ts` once per app process, before any window.
+<!-- #endif -->
 
 ## Develop
 
 ```sh
 bun install
-bun run dev        # vite build --watch → dist/gui-experimental.cjs
+bun run typecheck
 ```
 
-Add the plugin's directory to your **global** OpenCode config, `~/.config/opencode/opencode.jsonc`
-(the desktop app does not read `cli.json`):
+Add the plugin's directory to your **global** OpenCode config, `~/.config/opencode/opencode.jsonc`:
 
 ```jsonc
 {
@@ -45,28 +49,34 @@ Add the plugin's directory to your **global** OpenCode config, `~/.config/openco
 }
 ```
 
-Restart OpenCode Desktop once. After that, every rebuild reloads the plugin's GUI in every window<!-- #if main --> and in the main process<!-- #endif -->.
-Find it under **Settings > Extensions > Plugins**, run **__TITLE__** commands from the command palette, or open its
-panel from the side panel's **+** menu.
+OpenCode Desktop asks you to enable the plugin and lists the capabilities it requests. The approval covers its
+files as they are, so it asks again after you change one. Find the plugin under **Settings > Extensions >
+Plugins**, which also has a **Reload** button. Then open its panel from the side panel's **+** menu, or run
+**__TITLE__** commands from the command palette.
+
+To reload on every save, start the app with `--plugin-hot`. `opencode-desktop --plugin-dir ./gui` runs the GUI
+folder for one launch without asking<!-- #if server -->; the server part still loads from your config<!-- #endif -->.
+`opencode-desktop --plugin-index` lists every plugin and what it contributed.
 
 ## Scripts
 
-| Script              | What it does                                   |
-| ------------------- | ---------------------------------------------- |
-| `bun run build`     | Builds `dist/gui-experimental.cjs` once        |
-| `bun run dev`       | Rebuilds on every change                       |
-| `bun run typecheck` | Type-checks the project with `tsc`             |
+| Script              | What it does                               |
+| ------------------- | ------------------------------------------ |
+| `bun run typecheck` | Type-checks the project with `tsc`          |
 
 ## Publish
 
-`bun run build` runs before `npm publish` (`prepublishOnly`). Users then add the package name to
-`plugins` in their `opencode.json(c)`; there is no separate GUI install step.
+`npm publish` type-checks first (`prepublishOnly`). Users then add the package name to `plugins` in their
+`opencode.json(c)`; there is no separate GUI install step.
 
 ## Notes
 
-- Only import shared modules the app provides (`effect`, `solid-js`, `solid-js/web`, `solid-js/store`,
-  `@opencode/plugin/gui`, `@opencode/plugin/rpc`, `@opencode/client`, …). The build fails on any other
-  `effect/*`, `solid-js/*`, or `@opencode/*` module.
-- Both processes evaluate the same bundle. Keep window code inside `setup` and main-process code inside `main`;
-  each process sees inert placeholders for the other's modules.
-- Token ids (`Ipc`, `Contract`, `Registry`) must be the plugin id or start with `__PLUGIN_ID__.`.
+- GUI code can import only `@opencode/plugin`, `@opencode/ui`, `@rune/signal`, and files inside `gui/`. To use an
+  npm package, bundle it into one CommonJS file with esbuild (target `es2021`, keep `@opencode/*` and `@rune/*`
+  external).
+- Render callbacks (`render`, `show`, `label`, `match`) must stay synchronous. Do async work in event handlers or
+  `task.spawn`, then fire a signal from `ctx.CreateSignal()` and put its `.Version()` in the `view.Memo` version.
+- Use semantic color tokens such as `text-weak` or `surface-1` so the UI follows the theme.
+- A privileged API fails unless its capability is listed under `capabilities` in `plugin.toml`.
+- Contract ids must be the plugin id or start with `__PLUGIN_ID__.`. Commands are published as `__PLUGIN_ID__.<id>`.
+- The full API: [plugin API reference](https://github.com/anomalyco/opencode/blob/dev/packages/desktop/crates/opencode-plugin-spec/docs/api.md).

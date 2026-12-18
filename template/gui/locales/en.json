@@ -1,0 +1,30 @@
+{
+  "title": "__TITLE_STR__",
+  "command.toggle": "Toggle __TITLE_STR__ panel",
+  "command.hello": "Say hello from __TITLE_STR__",
+  "panel.title": "__TITLE_STR__",
+  "panel.description": "Open the __TITLE_STR__ panel",
+  "panel.body": "This panel is contributed by the __TITLE_STR__ plugin. Edit gui/panel.ts to change it.",
+  "panel.session": "Session directory: {{directory}}",
+  "panel.greet": "Greet",
+  // #if server
+  "panel.server": "Ask the server part",
+  "panel.offline": "The server is offline.",
+  // #endif
+  // #if app
+  "panel.app": "Ask the app half",
+  "panel.app.missing": "The app half is not running.",
+  "panel.app.info": "OpenCode {{version}} on {{platform}}, {{windows}} window(s), asked {{asked}} time(s).",
+  "menu.about": "About __TITLE_STR__",
+  "about.description": "OpenCode {{version}} on {{platform}}",
+  // #endif
+  "settings.title": "__TITLE_STR__",
+  "settings.description": "Preferences for the __TITLE_STR__ plugin.",
+  "settings.greeting": "Greeting",
+  "settings.greeting.description": "The word the Greet button and the hello command use.",
+  "settings.status": "Show titlebar pill",
+  "settings.status.description": "Shows a small __TITLE_STR__ pill in the window titlebar.",
+  "status.label": "__TITLE_STR__",
+  "status.title": "Toggle the __TITLE_STR__ panel",
+  "toast.hello": "{{greeting}} from __TITLE_STR__!"
+}

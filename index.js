@@ -12,15 +12,35 @@ const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "templa
 
 // Versions the template is tested with.
 const VERSIONS = {
-  "@opencode/plugin": "^2.5.1",
+  "@opencode/plugin": "^2.6.4",
   "@types/node": "^26.6.12",
-  electron: "^45.7.0",
-  // Solid 2 needs vite-plugin-solid 3, which is still in prerelease.
-  "solid-js": "^1.9.20",
-  typescript: "^7.0.2",
-  vite: "^8.4.2",
-  "vite-plugin-solid": "^2.11.17",
+  typescript: "^7.1.2",
 }
+
+// The GUI plugin contract the template targets (plugin.toml `contract`).
+const CONTRACT = "1.22"
+
+// Ids of the plugins OpenCode Desktop bundles. An installed plugin cannot take one.
+const BUILTIN_IDS = new Set([
+  "browser",
+  "btw",
+  "context",
+  "debug",
+  "details",
+  "file",
+  "goal",
+  "media",
+  "microsoft-office",
+  "pairing",
+  "review",
+  "rune-ui",
+  "sources",
+  "ssh",
+  "terminal",
+  "updater",
+  "usage",
+  "wsl",
+])
 
 const HELP = `
 Create an OpenCode Desktop GUI plugin.
@@ -30,19 +50,20 @@ Usage
 
 Options
   --name <name>     npm package name (default: from the directory)
-  --id <id>         plugin id used by the server part, commands, and tokens (default: from the name)
+  --id <id>         plugin id used by plugin.toml, commands, contracts, and the server part
+                    (default: from the name)
   --title <title>   display name in the app (default: from the id)
   --description <d> package description
   --no-server       skip the server part (src/index.ts) and its RPC
-  --no-main         skip the Electron main-process part (Ipc, native menu item)
-  --no-install      do not run "bun install" and the first build
+  --no-app          skip the GUI's app half (gui/app.ts: shared contract, native menu item)
+  --no-install      do not run "bun install"
   --force           write into a non-empty directory
   -y, --yes         accept defaults without prompting
   -h, --help        show this help
 `
 
 function parseArgs(argv) {
-  const args = { server: true, main: true, install: true, force: false, yes: false, positional: [] }
+  const args = { server: true, app: true, install: true, force: false, yes: false, positional: [] }
   const takesValue = new Set(["name", "id", "title", "description"])
 
   for (let i = 0; i < argv.length; i++) {
@@ -52,7 +73,8 @@ function parseArgs(argv) {
     else if (arg === "-y" || arg === "--yes") args.yes = true
     else if (arg === "--force") args.force = true
     else if (arg === "--no-server") args.server = args.serverSet = false
-    else if (arg === "--no-main") args.main = args.mainSet = false
+    // --no-main is the 0.1 name, from when this half was the Electron main process.
+    else if (arg === "--no-app" || arg === "--no-main") args.app = args.appSet = false
     else if (arg === "--no-install") args.install = false
     else if (arg.startsWith("--")) {
       const [key, inline] = arg.slice(2).split(/=(.*)/s)
@@ -102,11 +124,17 @@ function validateName(name) {
   if (name.length > 214) return "is too long"
 }
 
+// plugin.toml: `^[a-z][a-z0-9-]{0,63}$`.
 function validateId(id) {
-  if (!/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/.test(id))
-    return "must be lowercase letters, digits, and dashes (dots for nesting), starting with a letter"
-  if (id === "opencode" || id.startsWith("opencode.") || id.startsWith("opencode-"))
-    return "must not use the reserved opencode namespace"
+  if (!/^[a-z][a-z0-9-]*$/.test(id)) return "must be lowercase letters, digits, and dashes, starting with a letter"
+  if (id.length > 64) return "must be at most 64 characters"
+  if (id === "opencode" || id.startsWith("opencode-")) return "must not use the reserved opencode namespace"
+  if (BUILTIN_IDS.has(id)) return "is the id of a plugin OpenCode Desktop bundles"
+}
+
+// Escapes text for a double-quoted JSON, TOML, or JavaScript string (without the quotes).
+function quoted(text) {
+  return JSON.stringify(text).slice(1, -1)
 }
 
 // Reads answers from a line iterator, which buffers lines that arrive before a question is asked (pasted input).
@@ -142,12 +170,13 @@ async function confirm(asker, question, fallback) {
 }
 
 // Applies feature conditionals and replaces tokens.
-// Line directives: a line that is only `// #if x`, `{/* #if x */}`, `/* #if x */`, or `<!-- #if x -->`
-// (also #else, #endif; `!x` negates). Inline: `<!-- #if x -->text<!-- #endif -->` within one line.
+// Line directives: a line that is only `// #if x` (also in .json templates), `{/* #if x */}`, `/* #if x */`,
+// `<!-- #if x -->`, or `# #if x` (TOML), with #else and #endif; `!x` negates.
+// Inline: `<!-- #if x -->text<!-- #endif -->` within one line.
 function render(source, features, tokens) {
   const enabled = (flag) => (flag.startsWith("!") ? !features[flag.slice(1)] : !!features[flag])
   const directive =
-    /^\s*(?:\/\/\s*#(if|else|endif)\b\s*(!?\w+)?|\{\/\*\s*#(if|else|endif)\b\s*(!?\w+)?\s*\*\/\}|\/\*\s*#(if|else|endif)\b\s*(!?\w+)?\s*\*\/|<!--\s*#(if|else|endif)\b\s*(!?\w+)?\s*-->)\s*$/
+    /^\s*(?:\/\/\s*#(if|else|endif)\b\s*(!?\w+)?|\{\/\*\s*#(if|else|endif)\b\s*(!?\w+)?\s*\*\/\}|\/\*\s*#(if|else|endif)\b\s*(!?\w+)?\s*\*\/|<!--\s*#(if|else|endif)\b\s*(!?\w+)?\s*-->|#\s+#(if|else|endif)\b\s*(!?\w+)?)\s*$/
   const stack = []
   const out = []
 
@@ -155,8 +184,8 @@ function render(source, features, tokens) {
     const match = line.match(directive)
 
     if (match) {
-      const kind = match[1] ?? match[3] ?? match[5] ?? match[7]
-      const flag = match[2] ?? match[4] ?? match[6] ?? match[8]
+      const kind = match[1] ?? match[3] ?? match[5] ?? match[7] ?? match[9]
+      const flag = match[2] ?? match[4] ?? match[6] ?? match[8] ?? match[10]
 
       if (kind === "if") stack.push({ active: enabled(flag) })
       else if (kind === "else") stack[stack.length - 1].active = !stack[stack.length - 1].active
@@ -176,8 +205,8 @@ function render(source, features, tokens) {
 const FEATURE_FILES = {
   "src/index.ts": "server",
   "src/rpc.ts": "server",
-  "src/gui/contract.ts": "main",
-  "src/gui/main.ts": "main",
+  "tsconfig.json": "server",
+  "gui/app.ts": "app",
 }
 
 function walk(dir, base = dir) {
@@ -192,16 +221,11 @@ function packageJson({ name, description, features }) {
   const exports = {}
 
   if (features.server) exports["."] = "./src/index.ts"
-  exports["./gui-experimental"] = "./dist/gui-experimental.cjs"
+  // OpenCode Desktop loads the GUI folder as source: the export must point at its plugin.toml.
+  exports["./gui-experimental"] = "./gui/plugin.toml"
 
-  const devDependencies = {
-    "@types/node": VERSIONS["@types/node"],
-    ...(features.main ? { electron: VERSIONS.electron } : {}),
-    "solid-js": VERSIONS["solid-js"],
-    typescript: VERSIONS.typescript,
-    vite: VERSIONS.vite,
-    "vite-plugin-solid": VERSIONS["vite-plugin-solid"],
-  }
+  const plugin = { "@opencode/plugin": VERSIONS["@opencode/plugin"] }
+  const typecheck = features.server ? "tsc -p gui && tsc -p ." : "tsc -p gui"
 
   return {
     name,
@@ -210,15 +234,19 @@ function packageJson({ name, description, features }) {
     type: "module",
     keywords: ["opencode", "opencode-plugin", "opencode-desktop"],
     exports,
-    files: ["src", "dist"],
+    files: features.server ? ["src", "gui"] : ["gui"],
     scripts: {
-      build: "vite build",
-      dev: "vite build --watch",
-      typecheck: "tsc --noEmit",
-      prepublishOnly: "vite build",
+      typecheck,
+      prepublishOnly: typecheck,
     },
-    dependencies: { "@opencode/plugin": VERSIONS["@opencode/plugin"] },
-    devDependencies,
+    // The server part imports @opencode/plugin at run time. The GUI only uses its types and
+    // schema: OpenCode Desktop provides @opencode/plugin and @opencode/ui to GUI code itself.
+    ...(features.server ? { dependencies: plugin } : {}),
+    devDependencies: {
+      ...(features.server ? {} : plugin),
+      ...(features.server ? { "@types/node": VERSIONS["@types/node"] } : {}),
+      typescript: VERSIONS.typescript,
+    },
   }
 }
 
@@ -248,28 +276,20 @@ async function main() {
     const nameError = validateName(name)
     if (nameError) fail(`Package name "${name}" ${nameError}`)
 
-    let server = args.server
-    let mainProcess = args.main
-    if (asker && args.serverSet === undefined)
-      server = await confirm(asker, "Include a server part with an RPC the GUI calls?", true)
+    const fallbackId = idFromName(name)
+    const id = args.id ?? (asker ? await prompt(asker, "Plugin id:", fallbackId, validateId) : fallbackId)
+    const idError = validateId(id)
+    if (idError) fail(`Plugin id "${id}" ${idError}. Pass another with --id.`)
 
-    // Without a server part, the host uses the package name as the plugin id.
-    let id = name
-    if (server) {
-      const fallback = args.id ?? idFromName(name)
-
-      id = args.id ?? (asker ? await prompt(asker, "Plugin id:", fallback, validateId) : fallback)
-      const idError = validateId(id)
-      if (idError) fail(`Plugin id "${id}" ${idError}`)
-    } else if (args.id) {
-      console.log(`\x1b[33mwarn\x1b[0m --id is ignored without a server part; the plugin id is the package name "${name}".`)
-    }
-
-    const fallbackTitle = args.title ?? titleFromId(idFromName(name))
+    const fallbackTitle = titleFromId(id)
     const title = args.title ?? (asker ? await prompt(asker, "Display title:", fallbackTitle) : fallbackTitle)
 
-    if (asker && args.mainSet === undefined)
-      mainProcess = await confirm(asker, "Include an Electron main-process part (Ipc, native menu item)?", true)
+    let server = args.server
+    let app = args.app
+    if (asker && args.serverSet === undefined)
+      server = await confirm(asker, "Include a server part with an RPC the GUI calls?", true)
+    if (asker && args.appSet === undefined)
+      app = await confirm(asker, "Include an app half (shared contract, native menu item)?", true)
 
     const description = args.description ?? `${title}: an OpenCode Desktop GUI plugin.`
 
@@ -280,12 +300,16 @@ async function main() {
 
     asker?.close()
 
-    const features = { server, main: mainProcess }
+    // `async`: the panel has a button that waits on another part.
+    const features = { server, app, async: server || app }
+    // *_STR tokens go inside double-quoted JSON, TOML, or JavaScript strings.
     const tokens = {
       PLUGIN_ID: id,
-      SLUG: slugify(id.replace(/\./g, "-")) || "plugin",
+      CONTRACT,
       TITLE: title,
+      TITLE_STR: quoted(title),
       DESCRIPTION: description,
+      DESCRIPTION_STR: quoted(description),
       PACKAGE_NAME: name,
       PLUGIN_DIR: target.split(path.sep).join("/"),
     }
@@ -310,15 +334,14 @@ async function main() {
 
     console.log(`\n\x1b[32m✔\x1b[0m Created ${title} in ${target}`)
     console.log(`  plugin id: ${id}`)
-    console.log(`  parts: gui${server ? " + server" : ""}${mainProcess ? " + main process" : ""}\n`)
+    console.log(`  parts: gui window half${app ? " + app half" : ""}${server ? " + server part" : ""}\n`)
 
     let installed = false
     if (args.install) {
       if (hasBun()) {
         console.log("Installing dependencies with bun…\n")
         installed = spawnSync("bun", ["install"], { cwd: target, stdio: "inherit" }).status === 0
-        if (installed) installed = spawnSync("bun", ["run", "build"], { cwd: target, stdio: "inherit" }).status === 0
-        if (!installed) console.log("\x1b[33mwarn\x1b[0m Install or first build failed; run it yourself below.")
+        if (!installed) console.log("\x1b[33mwarn\x1b[0m Install failed; run it yourself below.")
       } else {
         console.log("\x1b[33mwarn\x1b[0m bun was not found; install dependencies yourself.")
       }
@@ -329,16 +352,18 @@ async function main() {
 Next steps:
 
   cd ${cd}${installed ? "" : "\n  bun install"}
-  bun run dev
+  bun run typecheck
 
-Then add the plugin to your global OpenCode config (~/.config/opencode/opencode.jsonc)
-and restart OpenCode Desktop once:
+There is nothing to build: OpenCode Desktop loads gui/ as source. Add the plugin to your
+global OpenCode config (~/.config/opencode/opencode.jsonc):
 
   {
     "plugins": ["${tokens.PLUGIN_DIR}"]
   }
 
-Every rebuild then reloads the GUI. Docs: https://opencode.ai/v2/docs/build/plugins/gui
+OpenCode Desktop asks you to enable it, and asks again whenever its files change. After an
+edit, use Reload in Settings > Extensions > Plugins, or start the app with --plugin-hot to
+reload on save. Docs: https://opencode.ai/v2/docs/build/plugins/gui
 `)
   } finally {
     asker?.close()
