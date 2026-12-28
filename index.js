@@ -12,13 +12,13 @@ const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "templa
 
 // Versions the template is tested with.
 const VERSIONS = {
-  "@opencode/plugin": "^2.6.4",
+  "@opencode/plugin": "^2.6.7",
   "@types/node": "^26.6.12",
   typescript: "^7.1.2",
 }
 
 // The GUI plugin contract the template targets (plugin.toml `contract`).
-const CONTRACT = "1.22"
+const CONTRACT = "1.23"
 
 // Ids of the plugins OpenCode Desktop bundles. An installed plugin cannot take one.
 const BUILTIN_IDS = new Set([

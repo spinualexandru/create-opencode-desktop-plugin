@@ -1,6 +1,6 @@
 {
   "name": "create-opencode-desktop-plugin",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Scaffold an OpenCode Desktop GUI plugin: bun create opencode-desktop-plugin",
   "author": "Alex Spinu",
   "license": "MIT",
@@ -14,7 +14,7 @@
   },
   "type": "module",
   "bin": {
-    "create-opencode-desktop-plugin": "./index.js"
+    "create-opencode-desktop-plugin": "index.js"
   },
   "files": [
     "index.js",
