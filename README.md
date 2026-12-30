@@ -1,7 +1,7 @@
 # create-opencode-desktop-plugin
 
 Scaffold an [OpenCode Desktop](https://opencode.ai) GUI plugin, built on the experimental
-[GUI plugin API](https://opencode.ai/v2/docs/build/plugins/gui) (contract `1.23`, `@opencode/plugin` 2.6).
+[GUI plugin API](https://opencode.ai/v2/docs/build/plugins/gui) (contract `1.23`, `@opencode/plugin` 2.7).
 
 ```sh
 bun create opencode-desktop-plugin my-plugin
